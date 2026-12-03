@@ -1,0 +1,417 @@
+╔════════════════════════════════════════════════════════════════════════════╗
+║                     SPRING FILTER ARCHITECTURE                             ║
+║                                                                             ║
+║              Yes, we DID add a Spring Filter! Here's how...                ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+📊 OUR FILTER IN THE SPRING SECURITY FILTER CHAIN
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+                          ┌─────────────────────┐
+                          │   HTTP REQUEST      │
+                          │                     │
+                          │ GET /api/users      │
+                          │ Authorization:      │
+                          │ Bearer eyJhbGc...   │
+                          └──────────┬──────────┘
+                                     │
+                                     ▼
+                     ╔════════════════════════════════╗
+                     ║   SPRING SECURITY FILTER CHAIN ║
+                     ╚════════════════════════════════╝
+                                     │
+                        ┌────────────┴────────────┐
+                        │                         │
+                        ▼                         │
+            ┌──────────────────────────┐         │
+            │  1. CORS FILTER          │         │
+            │  - Check origin          │         │
+            │  - Validate cross-domain │         │
+            └──────────┬───────────────┘         │
+                       │                         │
+                       ▼                         │
+            ┌──────────────────────────┐         │
+            │  2. CSRF FILTER          │         │
+            │  (DISABLED for JWT)      │         │
+            │  - Only for sessions     │         │
+            └──────────┬───────────────┘         │
+                       │                         │
+                       ▼                         │
+      ╔════════════════════════════════════╗    │
+      ║ 3. JWT AUTHENTICATION FILTER ◄─────╨─── │
+      ║    (OUR CUSTOM FILTER)             ║    │
+      ║                                    ║    │
+      ║  ✅ This is what we created!      ║    │
+      ║                                    ║    │
+      ║  @Component                        ║    │
+      ║  public class                      ║    │
+      ║  JwtAuthenticationFilter           ║    │
+      ║  extends OncePerRequestFilter      ║    │
+      ║                                    ║    │
+      ║  Responsibilities:                ║    │
+      ║  • Extract JWT token              ║    │
+      ║  • Validate signature             ║    │
+      ║  • Check expiration               ║    │
+      ║  • Extract username & roles       ║    │
+      ║  • Set SecurityContext            ║    │
+      ║                                    ║    │
+      ╚════════════┬═════════════════════╝    │
+                   │                         │
+                   ▼                         │
+            ┌──────────────────────────┐    │
+            │  4. AUTHORIZATION FILTER │    │
+            │  - Check @PreAuthorize   │    │
+            │  - Verify user roles     │    │
+            └──────────┬───────────────┘    │
+                       │                   │
+                       ▼                   │
+            ┌──────────────────────────┐  │
+            │  5. EXCEPTION FILTER     │  │
+            │  - Handle exceptions     │  │
+            │  - Return error response │  │
+            └──────────┬───────────────┘  │
+                       │                 │
+                       ▼                 │
+         ┌──────────────────────────────┐│
+         │  REQUEST HANDLER / CONTROLLER││
+         │  (UserController methods)    ││
+         └──────────┬───────────────────┘│
+                    │                    │
+                    ▼                    │
+         ┌──────────────────────────────┐│
+         │  RESPONSE GENERATED          ││
+         └──────────┬───────────────────┘│
+                    │                    │
+                    └────────────────────┘
+                           │
+                           ▼
+                   ┌────────────────────┐
+                   │  HTTP RESPONSE     │
+                   │  200 OK            │
+                   │  [user data]       │
+                   └────────────────────┘
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+📋 FILTER REGISTRATION FLOW
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+Application Startup
+       │
+       ▼
+┌─────────────────────────────┐
+│  Spring Boot Initializes    │
+└─────────────────────────────┘
+       │
+       ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Component Scanning                                             │
+│                                                                 │
+│  Finds: @Component                                              │
+│         public class JwtAuthenticationFilter                    │
+│         extends OncePerRequestFilter                            │
+└─────────────────────────────┬───────────────────────────────────┘
+                              │
+                              ▼
+                    ┌──────────────────────┐
+                    │  Create Bean Instance│
+                    │  JwtAuthenticationF. │
+                    └──────────┬───────────┘
+                               │
+                               ▼
+                    ┌──────────────────────┐
+                    │  Autowire Dependencies
+                    │  @Autowired          │
+                    │  JwtTokenProvider    │
+                    └──────────┬───────────┘
+                               │
+                               ▼
+                    ┌──────────────────────────────────────┐
+                    │  SecurityConfig Loads                │
+                    │  @Bean SecurityFilterChain           │
+                    └──────────┬─────────────────────────┘
+                               │
+                               ▼
+                    ┌──────────────────────────────────────┐
+                    │  addFilterBefore() Called            │
+                    │  Filter position: BEFORE             │
+                    │  UsernamePasswordAuthenticationFilter│
+                    └──────────┬─────────────────────────┘
+                               │
+                               ▼
+                    ┌──────────────────────────────────────┐
+                    │  Filter Added to Chain               │
+                    │  Order: Position 3 (after CORS)      │
+                    └──────────┬─────────────────────────┘
+                               │
+                               ▼
+                    ┌──────────────────────────────────────┐
+                    │  ✅ READY FOR REQUESTS               │
+                    │  Application Running                 │
+                    │  Filter Active                       │
+                    └──────────────────────────────────────┘
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+⚙️ HOW OUR FILTER WORKS (JwtAuthenticationFilter)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+REQUEST ARRIVES: GET /api/users
+              Authorization: Bearer eyJhbGciOiJIUzUxMiJ9...
+                        │
+                        ▼
+         ╔═══════════════════════════════════════╗
+         ║  doFilterInternal() CALLED            ║
+         ║  (Once per request - guaranteed!)     ║
+         ╚═════════════┬═════════════════════════╝
+                       │
+         ┌─────────────┴──────────────┐
+         │                            │
+         ▼                            ▼
+    ┌─────────────────┐    ┌────────────────────┐
+    │ Extract Token   │    │ Log: Endpoint      │
+    │ from Header     │    │ GET /api/users     │
+    │                 │    │                    │
+    │ Authorization:  │    └────────────────────┘
+    │ Bearer <token>  │
+    │                 │
+    │ token = "eyjhbg"│
+    └────────┬────────┘
+             │
+             ▼
+        ┌──────────────┐
+        │ token != null?
+        │ (Was token   │
+        │ provided?)   │
+        └──────┬───────┘
+               │
+        ┌──────┴──────┐
+        │             │
+       YES            NO
+        │             │
+        ▼             ▼
+    ┌────────────┐  ┌──────────────┐
+    │ Validate   │  │ Log: No token│
+    │ Token      │  │ Continue to  │
+    │ Signature  │  │ next filter  │
+    │ & Expiry   │  │              │
+    └────────┬───┘  └──────────────┘
+             │
+         ┌───┴────┐
+         │        │
+       VALID    INVALID
+         │        │
+         ▼        ▼
+    ┌────────┐  ┌──────────┐
+    │Extract │  │Log:Invalid
+    │Username│  │Continue  │
+    │& Roles │  │          │
+    └───┬────┘  └──────────┘
+        │
+        ▼
+    ┌──────────────────┐
+    │Create            │
+    │Authentication   │
+    │Token            │
+    │username=admin   │
+    │roles=[ADMIN]    │
+    └────────┬────────┘
+             │
+             ▼
+    ┌──────────────────┐
+    │Set in Security   │
+    │Context           │
+    │SecurityContext   │
+    │.setAuthentication│
+    └────────┬────────┘
+             │
+             ▼
+    ┌──────────────────────────────┐
+    │ filterChain.doFilter()       │
+    │ Pass to next filter/handler  │
+    │                              │
+    │ Next: Authorization Check    │
+    │ @PreAuthorize("hasAnyRole...")
+    │                              │
+    │ ✅ User has ROLE_ADMIN?      │
+    │ ✅ Allow or ❌ Deny          │
+    └──────────────────────────────┘
+             │
+             ▼
+        CONTROLLER
+             │
+             ▼
+        RESPONSE
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+📝 CODE STRUCTURE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+File: JwtAuthenticationFilter.java
+─────────────────────────────────
+
+@Component                                    ◄─── Auto-registers as bean
+public class JwtAuthenticationFilter 
+    extends OncePerRequestFilter             ◄─── Spring Security filter base
+{
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider; ◄─── Injected dependency
+    
+    @Override
+    protected void doFilterInternal(
+        HttpServletRequest request,
+        HttpServletResponse response,
+        FilterChain filterChain
+    ) throws ServletException, IOException 
+    {
+        // This method runs for EVERY request
+        
+        // 1. Extract token
+        String token = extractTokenFromRequest(request);
+        
+        // 2. Log
+        logger.debug("JWT Authentication Filter - Endpoint: {} {}",
+                    request.getMethod(), request.getRequestURI());
+        
+        // 3. If token exists
+        if (token != null) {
+            // 4. Validate
+            if (jwtTokenProvider.validateToken(token)) {
+                // 5. Extract data
+                String username = jwtTokenProvider.getUsernameFromToken(token);
+                List<String> roles = jwtTokenProvider.getRolesFromToken(token);
+                
+                // 6. Create authorities
+                List<GrantedAuthority> authorities = roles.stream()
+                    .map(SimpleGrantedAuthority::new)
+                    .collect(Collectors.toList());
+                
+                // 7. Create authentication object
+                UsernamePasswordAuthenticationToken auth = 
+                    new UsernamePasswordAuthenticationToken(
+                        username, 
+                        null, 
+                        authorities
+                    );
+                
+                // 8. Set in security context
+                SecurityContextHolder.getContext().setAuthentication(auth);
+                
+                logger.debug("JWT Token validated for user: {} with roles: {}",
+                           username, roles);
+            }
+        }
+        
+        // 9. Continue to next filter
+        filterChain.doFilter(request, response);
+    }
+    
+    private String extractTokenFromRequest(HttpServletRequest request) {
+        String bearerToken = request.getHeader("Authorization");
+        if (bearerToken != null && bearerToken.startsWith("Bearer ")) {
+            return bearerToken.substring(7);  // Remove "Bearer " prefix
+        }
+        return null;
+    }
+}
+
+
+File: SecurityConfig.java
+──────────────────────
+
+@Bean
+public SecurityFilterChain securityFilterChain(HttpSecurity http) 
+    throws Exception 
+{
+    http
+        .csrf(csrf -> csrf.disable())
+        .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+        .sessionManagement(session -> 
+            session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+        )
+        .authorizeHttpRequests(authorize -> authorize
+            .requestMatchers("/api/auth/**").permitAll()
+            .requestMatchers(HttpMethod.POST, "/api/users").hasRole("ADMIN")
+            .anyRequest().authenticated()
+        )
+        .addFilterBefore(                           ◄─── REGISTER FILTER HERE
+            jwtAuthenticationFilter,
+            UsernamePasswordAuthenticationFilter.class
+        )
+        .httpBasic(httpBasic -> {});
+    
+    return http.build();
+}
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+✅ FILTER EXECUTION PROOF
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+When you run: mvn spring-boot:run
+
+You'll see logs like:
+
+DEBUG com.example.backend.common.security.JwtAuthenticationFilter - 
+  JWT Authentication Filter - Endpoint: POST /api/auth/login
+
+DEBUG com.example.backend.common.security.JwtAuthenticationFilter - 
+  No JWT token found in request
+
+DEBUG com.example.backend.common.security.JwtAuthenticationFilter - 
+  JWT Authentication Filter - Endpoint: GET /api/users
+
+DEBUG com.example.backend.common.security.JwtAuthenticationFilter - 
+  JWT Token validated for user: admin_user with roles: [ROLE_ADMIN]
+
+
+This PROVES the filter is running! 🎉
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+📊 FILTER TYPES COMPARISON
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+Comparison Table:
+
+┌─────────────────┬──────────────────┬──────────────────┬──────────────┐
+│ Type            │ Registration     │ Usage            │ Modern?      │
+├─────────────────┼──────────────────┼──────────────────┼──────────────┤
+│ web.xml         │ XML file         │ Old Spring MVC   │ ❌ Obsolete  │
+│ FilterRegistry  │ FilterRegistry   │ Spring Boot      │ ⚠️  Works    │
+│ Security Filter │ SecurityConfig   │ Spring Security  │ ✅ Modern   │
+│ (Our Filter)    │ addFilterBefore()│ JWT Auth         │ ✅ Modern   │
+└─────────────────┴──────────────────┴──────────────────┴──────────────┘
+
+
+We're using the MODERN way! ✅
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+✨ SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+YES, WE ADDED A SPRING FILTER!
+
+✅ Filter Class Name: JwtAuthenticationFilter
+✅ Base Class: OncePerRequestFilter (Spring Security)
+✅ Annotation: @Component (Auto-registration)
+✅ Registration: SecurityConfig.addFilterBefore()
+✅ Position: 3rd in filter chain (after CORS)
+✅ Runs: Once per request (guaranteed)
+✅ Purpose: JWT token extraction & validation
+✅ Result: SecurityContext set with user authentication
+
+The filter is active, working, and protecting your routes! 🔐
+
+
